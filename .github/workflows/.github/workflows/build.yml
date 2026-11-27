@@ -1,0 +1,189 @@
+
+name: Build ARTEMIS Android App
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Gradle
+        run: |
+          wget https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip
+          echo "$PWD/gradle-8.9/bin" >> $GITHUB_PATH
+
+      - name: Create Android Project
+        run: |
+          mkdir -p app/src/main/java/com/example/artemis
+          mkdir -p app/src/main
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ARTEMIS"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+          }
+          android {
+              namespace = "com.example.artemis"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.example.artemis"
+                  minSdk = 23
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:label="ARTEMIS"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/example/artemis/MainActivity.kt <<'EOF'
+          package com.example.artemis
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.graphics.Color
+          import android.view.Gravity
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.*
+
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val bg = Color.rgb(10, 15, 25)
+                  val cyan = Color.rgb(0, 220, 190)
+
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setPadding(28, 40, 28, 24)
+                  root.setBackgroundColor(bg)
+
+                  val title = TextView(this)
+                  title.text = "ARTEMIS"
+                  title.textSize = 32f
+                  title.setTextColor(cyan)
+                  title.gravity = Gravity.CENTER
+                  root.addView(title)
+
+                  val subtitle = TextView(this)
+                  subtitle.text = "ANDROID COMPANION"
+                  subtitle.setTextColor(Color.LTGRAY)
+                  subtitle.gravity = Gravity.CENTER
+                  subtitle.setPadding(0, 8, 0, 30)
+                  root.addView(subtitle)
+
+                  val input = EditText(this)
+                  input.hint = "https://your-server:port"
+                  input.setHintTextColor(Color.GRAY)
+                  input.setTextColor(Color.WHITE)
+                  input.setSingleLine(true)
+                  root.addView(input)
+
+                  val button = Button(this)
+                  button.text = "CONNECT"
+                  root.addView(button)
+
+                  val status = TextView(this)
+                  status.text = "● OFFLINE"
+                  status.setTextColor(Color.GRAY)
+                  status.setPadding(0, 20, 0, 20)
+                  status.gravity = Gravity.CENTER
+                  root.addView(status)
+
+                  val web = WebView(this)
+                  web.setBackgroundColor(bg)
+                  web.settings.javaScriptEnabled = false
+                  web.webViewClient = WebViewClient()
+
+                  button.setOnClickListener {
+                      val url = input.text.toString().trim()
+                      if (url.startsWith("https://") || url.startsWith("http://")) {
+                          status.text = "● CONNECTING"
+                          status.setTextColor(cyan)
+                          web.loadUrl(url)
+                          root.removeView(web)
+                          root.addView(web, LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                      } else {
+                          status.text = "Enter a valid HTTP/HTTPS URL"
+                          status.setTextColor(Color.RED)
+                      }
+                  }
+
+                  setContentView(root)
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARTEMIS-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
